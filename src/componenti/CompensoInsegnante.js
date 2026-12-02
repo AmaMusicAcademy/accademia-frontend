@@ -193,7 +193,9 @@ async function generaRicevutaAcconto({ ins, dati, insegnanteId }) {
   doc.text(introLines, ml, y);
   y += introLines.length * 14 + 8;
 
-  const testoItalic = `prestazione autonoma occasionale relativa allo svolgimento della prima tranche del ciclo di assistenza per il progetto '${progetto}'`;
+  const ORDINALI = ['prima','seconda','terza','quarta','quinta','sesta','settima','ottava','nona','decima'];
+  const ordinale = numero <= ORDINALI.length ? ORDINALI[numero - 1] : `${numero}ª`;
+  const testoItalic = `prestazione autonoma occasionale relativa allo svolgimento della ${ordinale} tranche del ciclo di assistenza per il progetto '${progetto}'`;
   doc.setFont('helvetica', 'italic');
   const testoLines = doc.splitTextToSize(testoItalic, cw);
   doc.text(testoLines, ml, y);
@@ -229,11 +231,11 @@ async function generaRicevutaAcconto({ ins, dati, insegnanteId }) {
   // Tabella luogo e firma
   autoTable(doc, {
     startY: y,
-    head: [['Luogo e data', 'Firma del prestatore']],
-    body: [[`Treviso, ${dataStr}`, '____________________________________']],
+    head: [['Luogo e data', 'Firma del Rappresentante legale']],
+    body: [[`Treviso, ${dataStr}`, 'AMA\n\n____________________________________']],
     styles: { fontSize: 10, cellPadding: 8 },
     headStyles: { fillColor: headerBg, textColor: textLight, fontStyle: 'bold', halign: 'center' },
-    bodyStyles: { halign: 'center' },
+    bodyStyles: { halign: 'center', minCellHeight: 50 },
     theme: 'grid',
     margin: { left: ml, right: mr },
   });
