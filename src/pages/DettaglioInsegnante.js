@@ -184,8 +184,12 @@ function ColorePicker({ ins, id, onUpdated }) {
 function RicevutaAccontoSection({ ins, id, onUpdated }) {
   const [saving, setSaving] = useState(false);
   const [editMode, setEditMode] = useState(false);
-  const [form, setForm] = useState({ iban: ins.iban || '', progetto_ricevuta: ins.progetto_ricevuta || '' });
+  const [form, setForm] = useState({ iban: '', progetto_ricevuta: '' });
   const [err, setErr] = useState('');
+
+  useEffect(() => {
+    setForm({ iban: ins?.iban || '', progetto_ricevuta: ins?.progetto_ricevuta || '' });
+  }, [ins?.iban, ins?.progetto_ricevuta]);
 
   const handleToggleFlag = async () => {
     setSaving(true);
