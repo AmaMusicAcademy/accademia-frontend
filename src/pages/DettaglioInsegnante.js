@@ -27,6 +27,11 @@ const CAMPI = [
   { key: 'data_inizio',   label: 'Inizio collaborazione', type: 'date' },
 ];
 
+const CAMPI_RICEVUTA = [
+  { key: 'iban',              label: 'IBAN',              type: 'text' },
+  { key: 'progetto_ricevuta', label: 'Progetto',          type: 'text' },
+];
+
 const PALETTE = [
   { hex: '#2563eb', label: 'Blu' },
   { hex: '#16a34a', label: 'Verde' },
@@ -172,6 +177,103 @@ function ColorePicker({ ins, id, onUpdated }) {
           <p className="text-xs text-n-300">Colore attuale: <span className="font-mono">{current}</span></p>
         </div>
       )}
+    </div>
+  );
+}
+
+function RicevutaAccontoSection({ ins, id, onUpdated }) {
+  const [saving, setSaving] = useState(false);
+  const [editMode, setEditMode] = useState(false);
+  const [form, setForm] = useState({ iban: ins.iban || '', progetto_ricevuta: ins.progetto_ricevuta || '' });
+  const [err, setErr] = useState('');
+
+  const handleToggleFlag = async () => {
+    setSaving(true);
+    try {
+      const updated = await apiFetch(`/api/insegnanti/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ ricevuta_acconto_attiva: !ins.ricevuta_acconto_attiva }),
+      });
+      onUpdated(updated);
+    } catch (e) { alert(e.message || 'Errore'); }
+    finally { setSaving(false); }
+  };
+
+  const handleSave = async () => {
+    setSaving(true); setErr('');
+    try {
+      const updated = await apiFetch(`/api/insegnanti/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ iban: form.iban || null, progetto_ricevuta: form.progetto_ricevuta || null }),
+      });
+      onUpdated(updated);
+      setEditMode(false);
+    } catch (e) { setErr(e.message || 'Errore'); }
+    finally { setSaving(false); }
+  };
+
+  const attivo = ins.ricevuta_acconto_attiva;
+
+  return (
+    <div className="bg-white border rounded-xl overflow-hidden">
+      <div className="flex items-center justify-between px-4 py-3 border-b">
+        <p className="text-sm font-semibold text-n-900">Ricevuta acconto</p>
+        <button
+          onClick={handleToggleFlag}
+          disabled={saving}
+          className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors disabled:opacity-60 ${attivo ? 'bg-blue-500' : 'bg-n-200'}`}
+        >
+          <span className={`inline-block h-4 w-4 rounded-full bg-white shadow transition-transform ${attivo ? 'translate-x-6' : 'translate-x-1'}`} />
+        </button>
+      </div>
+      <div className="px-4 py-3 space-y-3">
+        <p className="text-xs text-n-400">
+          {attivo
+            ? 'Abilitata — nella pagina compensi sarà disponibile il download della ricevuta d\'acconto.'
+            : 'Disabilitata — il pulsante ricevuta non verrà mostrato nella pagina compensi.'}
+        </p>
+        {!editMode ? (
+          <div className="space-y-2">
+            {CAMPI_RICEVUTA.map(({ key, label }) => (
+              <div key={key} className="flex items-center justify-between">
+                <span className="text-xs text-n-300 w-28 shrink-0">{label}</span>
+                <span className="text-sm text-n-900 text-right truncate">{ins[key] || '—'}</span>
+              </div>
+            ))}
+            <button
+              onClick={() => { setForm({ iban: ins.iban || '', progetto_ricevuta: ins.progetto_ricevuta || '' }); setEditMode(true); setErr(''); }}
+              className="flex items-center gap-1 text-xs text-ama-500 font-medium mt-1"
+            >
+              <Pencil size={12} /> Modifica dati
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {CAMPI_RICEVUTA.map(({ key, label, type }) => (
+              <div key={key}>
+                <label className="block text-xs text-n-600 mb-1">{label}</label>
+                <input
+                  type={type}
+                  value={form[key]}
+                  onChange={e => setForm(f => ({ ...f, [key]: e.target.value }))}
+                  className="w-full border rounded-xl px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-300"
+                  placeholder={key === 'iban' ? 'IT60 X054 2811 1010 0000 0123 456' : 'es. Spettacolo Canto'}
+                />
+              </div>
+            ))}
+            {err && <p className="text-xs text-red-500">{err}</p>}
+            <div className="flex gap-2">
+              <button onClick={handleSave} disabled={saving}
+                className="flex items-center gap-1 px-3 py-2 bg-ama-500 text-white rounded-xl text-sm font-medium disabled:opacity-40">
+                <Check size={14} /> {saving ? 'Salvo…' : 'Salva'}
+              </button>
+              <button onClick={() => setEditMode(false)} className="p-2 text-n-300 rounded-xl border">
+                <X size={14} />
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
@@ -382,6 +484,9 @@ export default function DettaglioInsegnante() {
           )}
           {errTar && <p className="text-xs text-red-500 mt-1">{errTar}</p>}
         </div>
+
+        {/* ── Ricevuta acconto ── */}
+        <RicevutaAccontoSection ins={ins} id={id} onUpdated={setIns} />
 
         {/* ── Allievi assegnati ── */}
         <div>

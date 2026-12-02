@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { FileSpreadsheet, FileText, CalendarDays, Clock, MapPin, Euro } from 'lucide-react';
+import { FileSpreadsheet, FileText, CalendarDays, Clock, MapPin, Receipt } from 'lucide-react';
 import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
@@ -104,6 +104,156 @@ function exportPdf(dati) {
   doc.save(`rimborso_${dati.mese}.pdf`);
 }
 
+// ── Ricevuta acconto PDF (fedele al fac-simile) ───────────────────────────
+async function generaRicevutaAcconto({ ins, dati, insegnanteId }) {
+  // Numero progressivo
+  let numero = 1;
+  try {
+    const r = await apiFetch(`/api/insegnanti/${insegnanteId}/prossimo-numero-ricevuta`);
+    numero = r.numero ?? 1;
+  } catch {}
+
+  const lordo = dati.compensoTotale;
+  const ritenuta = Math.round(lordo * 0.20 * 100) / 100;
+  const netto = Math.round((lordo - ritenuta) * 100) / 100;
+
+  const oggi = new Date();
+  const dataStr = oggi.toLocaleDateString('it-IT', { day: '2-digit', month: '2-digit', year: 'numeric' });
+
+  const fmtEuro = (n) => `Euro ${new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2 }).format(n)}`;
+  const nomeCompleto = `${ins.cognome || ''} ${ins.nome || ''}`.trim();
+  const progetto = ins.progetto_ricevuta || '';
+  const iban = ins.iban || '';
+
+  const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+  const W = 595.28;
+  const ml = 50; const mr = 50; const cw = W - ml - mr;
+
+  const headerBg = [139, 35, 45]; // bordeaux come nel fac-simile
+  const textDark = [30, 30, 30];
+  const textLight = [255, 255, 255];
+
+  let y = 50;
+
+  const sectionHeader = (label) => {
+    doc.setFillColor(...headerBg);
+    doc.rect(ml, y, cw, 20, 'F');
+    doc.setFontSize(9);
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(...textLight);
+    doc.text(` ${label}`, ml + 4, y + 13.5);
+    doc.setTextColor(...textDark);
+    y += 20;
+  };
+
+  const row = (label, value, bold = false) => {
+    doc.setFontSize(10);
+    doc.setFont('helvetica', bold ? 'bold' : 'normal');
+    doc.setTextColor(...textDark);
+    doc.text(label, ml, y + 12);
+    doc.setFont('helvetica', 'normal');
+    doc.text(value, ml + 140, y + 12);
+    y += 20;
+  };
+
+  // ── Dati del documento ──
+  sectionHeader('DATI DEL DOCUMENTO');
+  y += 6;
+  row('Ricevuta n.', String(numero).padStart(3, '0'), true);
+  row('Data emissione', dataStr, true);
+  row('Modalità di pagamento', 'Bonifico Bancario', true);
+  row('IBAN', iban, true);
+  y += 10;
+
+  // ── Dati del prestatore ──
+  sectionHeader('DATI DEL PRESTATORE');
+  y += 6;
+  row('Il/La sottoscritto/a', nomeCompleto, true);
+  row('Nato/a a', '');
+  row('Residente in', '');
+  row('Codice fiscale', '');
+  y += 10;
+
+  // ── Dati del committente ──
+  sectionHeader('DATI DEL COMMITTENTE');
+  y += 6;
+  row('Committente / Ragione sociale', 'AMA Academy of Musical Arts', true);
+  row('Sede / Indirizzo', 'Via Gabriele D\'Annunzio 19, Treviso(TV)', true);
+  row('Codice fiscale', '94175420267', true);
+  y += 10;
+
+  // ── Testo della ricevuta ──
+  sectionHeader('TESTO DELLA RICEVUTA');
+  y += 10;
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.setTextColor(...textDark);
+  const intro = 'Il/La sottoscritto/a dichiara di aver svolto in favore del committente sopra indicato la seguente prestazione di lavoro autonomo occasionale:';
+  const introLines = doc.splitTextToSize(intro, cw);
+  doc.text(introLines, ml, y);
+  y += introLines.length * 14 + 8;
+
+  const testoItalic = `prestazione autonoma occasionale relativa allo svolgimento della prima tranche del ciclo di assistenza per il progetto '${progetto}'`;
+  doc.setFont('helvetica', 'italic');
+  const testoLines = doc.splitTextToSize(testoItalic, cw);
+  doc.text(testoLines, ml, y);
+  y += testoLines.length * 14 + 16;
+
+  doc.setFont('helvetica', 'normal');
+  doc.text('Compensi e trattenute:', ml, y);
+  y += 12;
+
+  // Tabella compensi
+  autoTable(doc, {
+    startY: y,
+    head: [['Voce', 'Importo']],
+    body: [
+      ['Compenso lordo', fmtEuro(lordo)],
+      ['Ritenuta d\'acconto 20%', fmtEuro(ritenuta)],
+      ['Netto a pagare', fmtEuro(netto)],
+    ],
+    styles: { fontSize: 10, cellPadding: 6 },
+    headStyles: { fillColor: headerBg, textColor: textLight, fontStyle: 'bold' },
+    columnStyles: { 0: { cellWidth: 260 }, 1: { halign: 'right' } },
+    theme: 'grid',
+    margin: { left: ml, right: mr },
+  });
+
+  y = doc.lastAutoTable.finalY + 14;
+
+  doc.setFontSize(10);
+  doc.setFont('helvetica', 'normal');
+  doc.text('Si richiede il pagamento secondo le modalità sopra indicate.', ml, y);
+  y += 30;
+
+  // Tabella luogo e firma
+  autoTable(doc, {
+    startY: y,
+    head: [['Luogo e data', 'Firma del prestatore']],
+    body: [[`Treviso, ${dataStr}`, '____________________________________']],
+    styles: { fontSize: 10, cellPadding: 8 },
+    headStyles: { fillColor: headerBg, textColor: textLight, fontStyle: 'bold', halign: 'center' },
+    bodyStyles: { halign: 'center' },
+    theme: 'grid',
+    margin: { left: ml, right: mr },
+  });
+
+  // Registra la ricevuta nel DB
+  try {
+    await apiFetch(`/api/insegnanti/${insegnanteId}/ricevute`, {
+      method: 'POST',
+      body: JSON.stringify({
+        numero,
+        data_emissione: oggi.toISOString().slice(0, 10),
+        compenso_lordo: lordo,
+        mese_competenza: dati.mese,
+      }),
+    });
+  } catch {}
+
+  doc.save(`ricevuta_acconto_${nomeCompleto.replace(/ /g,'_')}_${dati.mese}.pdf`);
+}
+
 // ── componente ────────────────────────────────────────────────────────────
 export default function CompensoInsegnante({ insegnanteId }) {
   const navigate   = useNavigate();
@@ -111,13 +261,19 @@ export default function CompensoInsegnante({ insegnanteId }) {
   const [dati, setDati]     = useState(null);
   const [loading, setLoading] = useState(false);
   const [errore, setErrore]  = useState(null);
+  const [ins, setIns]       = useState(null);
+  const [genRicevuta, setGenRicevuta] = useState(false);
 
   const calcola = useCallback(async () => {
     if (!insegnanteId) return;
     setLoading(true); setErrore(null);
     try {
-      const json = await apiFetch(`/api/insegnanti/${insegnanteId}/compenso?mese=${mese}`);
+      const [json, insData] = await Promise.all([
+        apiFetch(`/api/insegnanti/${insegnanteId}/compenso?mese=${mese}`),
+        apiFetch(`/api/insegnanti/${insegnanteId}`),
+      ]);
       setDati(json);
+      setIns(insData);
     } catch (e) {
       if (e?.status === 401 || e?.status === 403) { navigate('/login'); return; }
       setErrore(e.message || 'Errore nel calcolo.');
@@ -191,7 +347,7 @@ export default function CompensoInsegnante({ insegnanteId }) {
 
           {/* Export */}
           {dati.lezioni.length > 0 && (
-            <div className="flex gap-2">
+            <div className="flex gap-2 flex-wrap">
               <button
                 onClick={() => exportExcel(dati)}
                 className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-xl text-sm font-medium active:bg-emerald-100"
@@ -204,6 +360,20 @@ export default function CompensoInsegnante({ insegnanteId }) {
               >
                 <FileText size={16} /> PDF
               </button>
+              {ins?.ricevuta_acconto_attiva && (
+                <button
+                  onClick={async () => {
+                    setGenRicevuta(true);
+                    try { await generaRicevutaAcconto({ ins, dati, insegnanteId }); }
+                    catch (e) { alert('Errore generazione ricevuta: ' + e.message); }
+                    finally { setGenRicevuta(false); }
+                  }}
+                  disabled={genRicevuta}
+                  className="w-full flex items-center justify-center gap-2 py-2.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-xl text-sm font-medium active:bg-amber-100 disabled:opacity-60"
+                >
+                  <Receipt size={16} /> {genRicevuta ? 'Generazione…' : 'Ricevuta acconto'}
+                </button>
+              )}
             </div>
           )}
 
