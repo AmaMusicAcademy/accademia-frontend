@@ -177,7 +177,7 @@ async function generaRicevutaAcconto({ ins, dati, insegnanteId }) {
   // ── Dati del committente ──
   sectionHeader('DATI DEL COMMITTENTE');
   y += 6;
-  row('Committente / Ragione sociale', 'AMA Academy of Musical Arts', true);
+  row('Committente', 'AMA Academy of Musical Arts', true);
   row('Sede / Indirizzo', 'Via Gabriele D\'Annunzio 19, Treviso(TV)', true);
   row('Codice fiscale', '94175420267', true);
   y += 10;
